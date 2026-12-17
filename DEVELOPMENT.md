@@ -33,10 +33,11 @@ expressions. Narrow, structure-specific DOM repairs handle old-Mesquite layout
 defects; avoid replacing them with broad page reconstruction without real
 device evidence.
 
-The Kindle launcher marks the window Whisper-Touch capable through the firmware
-window-manager utility. AwesomeWM can then deliver Oasis Page Up/Page Down
-events directly to WebKit. `potiond` does not monitor `/dev/input` or expose an
-input-polling endpoint.
+On Oasis models, the Kindle launcher loads the Whisper Touch helper so
+AwesomeWM can deliver physical page-button events directly to WebKit. The
+launcher identifies the model from the product line in `/etc/version.txt`.
+On ARMEL, a separate helper acknowledges GDK motion hints to keep text
+selection responsive while dragging.
 
 ## Host simulator
 
@@ -70,6 +71,57 @@ an optional first argument:
 ```sh
 /mnt/us/potion/potion.sh <32-hex-page-id>
 ```
+
+## Uploaded HTML embeds
+
+Notion's uploaded `.html`/`.htm` embed blocks render as **Open interactive
+content** buttons. Rendering the reader page does not request their HTML.
+An explicit tap creates a full-screen overlay with a Close button and one
+`sandbox="allow-scripts"` iframe. Closing destroys that browsing context without
+rebuilding the reader, changing its toggles/images, or re-fetching the page.
+Physical reader page buttons are suppressed while the popup is open.
+
+The Markdown parser recognizes the API's signed Notion file URL plus explicit
+`notion_record=block` fragment, and MCP's `notion-file-block://` form. It exposes
+only a validated block ID to the UI. `/api/embeds/<id>` fetches fresh embed
+metadata through the supported Notion API, then downloads at most 1 MiB from an
+allowlisted Notion HTTPS file host without authentication headers or redirects.
+HTML is never added to the persistent page/image caches and is served no-store.
+Ordinary web embeds remain unsupported.
+
+Both standard and legacy WebKit CSP response headers permit inline scripts and
+styles while blocking network APIs, external resources, child frames, forms,
+plugins and eval. The frame does not receive `allow-same-origin`, top-navigation,
+form, popup or download permissions. HTTP delivery is intentional: the physical
+ARMEL Oasis probe confirmed opaque-origin isolation and blocked XHR, whereas
+local file-to-file iframe tests did not provide the same isolation.
+
+Self-contained ES5 HTML works within Mesquite's browser capabilities; content
+that depends on remote libraries, network access, or newer JavaScript/CSS may
+need adaptation. An iframe-local ES5 bootstrap fills the measured KOA1 gaps in
+`NodeList.forEach`, forced `classList.toggle`, and Canvas `setLineDash` (using the
+legacy dash property, or solid lines where unavailable), bridges range change
+events to input, and sizes responsive SVGs from their viewBox on old WebKit.
+No JavaScript engine is added to the daemon.
+
+Repeated assignments of unchanged Canvas dimensions can corrupt rendered paths
+and leave Mesquite spinning in Cairo (1.10.0 measured on both test systems via
+`cairo_version_string()`). This was reproduced on the physical
+ARMEL Oasis and ARMHF KOA3 emulator, including curved symbol-timing and straight
+clock/sample-rate plots. It is a native rendering hang, not an OOM diagnosis.
+An ES5-aware lexer narrowly routes `canvas.width/height = Math.round(...)`
+assignments for identifiers also used with `getContext('2d')` through a sizing
+helper. Strings, comments, regular expressions and non-JavaScript script blocks
+are preserved; unsupported sizing expressions remain native. This is deliberately
+not a general JavaScript transpiler.
+
+On old Canvas implementations lacking `setLineDash`, unchanged positive integer
+sizes reuse the surface while clearing its bitmap, current path, transforms,
+clipping and complete saved drawing state. A private base save frame and tracked
+user saves preserve unmatched-restore behavior. Real size changes and unreadable
+(potentially origin-tainted) canvases use the native reset. Modern Canvas uses
+native setters throughout. Mesquite does not support overriding DOM dimension
+accessors, so simply patching a Canvas property setter is not an alternative.
 
 ## CMake and native dependencies
 

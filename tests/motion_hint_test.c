@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #define dlsym potion_test_dlsym
-#include "../src/mesquite_whisper_touch.c"
+#include "../src/mesquite_motion_hint.c"
 #undef dlsym
 
 static PotionEventHandler installed;
@@ -14,8 +14,6 @@ static int allocations, frees, acknowledged, waiting, moves, releases, destroyed
 struct Event { int type; int hint; };
 void *g_malloc(size_t size) { ++allocations; return malloc(size); }
 void g_free(void *p) { ++frees; free(p); }
-void *win_mgr_utils_new_name(int type, const char *name) { (void)type; (void)name; return 0; }
-void win_mgr_utils_add_is_wisper_touch_supported(void *name, int enabled) { (void)name; (void)enabled; }
 void gdk_event_request_motions(const void *value) {
   const struct Event *event = value;
   assert(event->type == 3);

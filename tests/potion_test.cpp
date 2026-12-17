@@ -1,5 +1,6 @@
 #include "potion/app_state.hpp"
 #include "potion/http_server.hpp"
+#include "potion/html_embed.hpp"
 #include "potion/image_cache.hpp"
 #include "potion/json.hpp"
 #include "potion/markdown.hpp"
@@ -835,6 +836,31 @@ int main() {
                 rendered_image_keys[0] == images.register_url(
                     "https://example.com/impulse.png"),
             "renderer reports page image keys for asynchronous prefetch");
+    const std::string linked_caption =
+        "[Figure 1.1](https://www.notion.so/example#figure) Satellite system.";
+    const std::string linked_caption_image =
+        "![" + linked_caption + "](https://example.com/figure.jpg?x=1&y=2)";
+    std::vector<std::string> linked_caption_keys;
+    const std::string linked_figure = renderer.render(
+        linked_caption_image + "\n", &linked_caption_keys);
+    require(linked_caption_keys.size() == 1 &&
+                linked_caption_keys[0] == images.register_url(
+                    "https://example.com/figure.jpg?x=1&y=2"),
+            "linked image caption registers the image URL, not its caption link");
+    require(linked_figure.find("<figcaption><a href=\"https://www.notion.so/example#figure\">Figure 1.1</a> Satellite system.</figcaption>") != std::string::npos &&
+                linked_figure.find("potion-editable") == std::string::npos &&
+                linked_figure.find("https://example.com/figure.jpg") == std::string::npos,
+            "linked caption remains a standalone figure without leaked image URL");
+    std::vector<std::string> inline_caption_keys;
+    const std::string inline_figure = renderer.render(
+        "Before " + linked_caption_image + " after.\n", &inline_caption_keys);
+    require(inline_caption_keys == linked_caption_keys &&
+                inline_figure.find("</figcaption></figure> after.") != std::string::npos,
+            "inline images also balance nested caption brackets");
+    const std::string escaped_caption = renderer.render(
+        "![A \\[literal\\] and [linked [label]](https://example.com/ref_(v1))](https://example.com/plot(a).png)\n");
+    require(escaped_caption.find("<figcaption>A [literal] and <a href=\"https://example.com/ref_(v1)\">linked [label]</a></figcaption>") != std::string::npos,
+            "image and link labels preserve escaped and nested brackets");
     const std::string figure_first = renderer.render(
       "![Impulse response $`h[n]`$](https://example.com/impulse.png)\n"
       "Impulse response $`h[n]`$\n");
@@ -869,6 +895,50 @@ int main() {
     require(notion_blocks.find("toggle-heading-1\">Toggle heading</span></button><div class=\"toggle-content\">") != std::string::npos, "toggle heading content visible");
     require(notion_blocks.find("Regular toggle") != std::string::npos && notion_blocks.find("toggle-content hidden") != std::string::npos, "regular toggle");
 
+    {
+      const std::string id = "0123456789abcdef0123456789abcdef";
+      const std::string hosted =
+          "https://prod-files-secure.s3.us-west-2.amazonaws.com/space/file/diagram.html";
+      const std::string source = hosted + "?signature=private#notion_record=block." +
+          "01234567-89ab-cdef-0123-456789abcdef.space";
+      require(potion::html_embed_block_id(source) == id,
+              "REST Markdown embed resolves its explicit block record, not a file UUID");
+      require(potion::html_embed_block_id(
+                  "notion-file-block://01234567-89ab-cdef-0123-456789abcdef/file?name=diagram.html") == id,
+              "MCP uploaded HTML reference resolves the block id");
+      for (const std::string bad : {
+               "http://prod-files-secure.s3.us-west-2.amazonaws.com/x.html",
+               "https://prod-files-secure.s3.us-west-2.amazonaws.com.evil.test/x.html",
+               "https://file.notion.so@127.0.0.1/x.html",
+               "https://127.0.0.1/x.html", "file:///tmp/x.html",
+               "https://file.notion.so:443/x.html", "https://file.notion.so/x.pdf"})
+        require(!potion::notion_html_file_url(bad), "reject non-HTML and untrusted file destinations");
+      require(potion::html_embed_block_id(hosted).empty(),
+              "no block-id guessing from signed file paths");
+      const std::string rendered = renderer.render("Before\n<embed src=\"" + source + "\">\nAfter\n");
+      require(rendered.find("Open interactive content</button>") != std::string::npos &&
+                  rendered.find("data-potion-embed=\"" + id + "\"") != std::string::npos &&
+                  rendered.find("<iframe") == std::string::npos &&
+                  rendered.find("signature=private") == std::string::npos &&
+                  rendered.find("not yet supported") == std::string::npos,
+              "uploaded HTML renders an on-demand button without a frame or download URL");
+      require(renderer.render("<embed src=\"https://example.com/widget.html\">\n").find(
+                  "<code>embed</code> content is not yet supported") != std::string::npos,
+              "arbitrary website embeds remain outside the uploaded-HTML path");
+      const std::string document = potion::html_embed_document(
+          "<html><body><script>var interactive=1;</script><input type=range></body></html>", id);
+      require(document.find("var interactive=1") != std::string::npos &&
+                  document.find("<input type=range>") != std::string::npos &&
+                  document.find("parent.postMessage") == std::string::npos,
+              "interactive contents are preserved with no parent bridge");
+      const auto headers = potion::html_embed_response_headers();
+      require(headers.find("sandbox allow-scripts") != std::string::npos &&
+                  headers.find("X-WebKit-CSP:") != std::string::npos &&
+                  headers.find("connect-src 'none'") != std::string::npos &&
+                  headers.find("allow-same-origin") == std::string::npos &&
+                  headers.find("unsafe-eval") == std::string::npos,
+              "isolated HTML blocks network APIs, other frames and eval on modern and old WebKit");
+    }
     const std::string unsupported_blocks = renderer.render(
       "<synced_block_reference url=\"https://www.notion.so/example\">\n"
       "\t![Supported child](https://example.com/child.png)\n"
@@ -905,6 +975,27 @@ int main() {
       "<table>\n<tr>\n<td>Outside</td>\n</tr>\n</table>\n");
     require(sibling_table.find("<p class=\"potion-block potion-editable\"><span class=\"potion-editable-content\">Inside toggle</span></p></div></div><table class=\"potion-block\">") != std::string::npos,
             "sibling table remains outside toggle");
+
+    const std::string table_caption_url =
+        "https://www.notion.so/3fcd2870a1528144a950da64f5675493#3fcd2870a15281d7b80cc44222c19687";
+    const std::string table_caption = renderer.render(
+        "*   *[*Table 1.1*](" + table_caption_url +
+        ")*  Services from different types of traffic and earth stations *\n"
+        "<table>\n<tr>\n<td>Type of service</td>\n</tr>\n</table>\n");
+    require(table_caption.find("<ul>") == std::string::npos &&
+                table_caption.find("data-block-id=\"3fcd2870a15281d7b80cc44222c19687\"><em>Table 1.1</em></a><em>  Services from different types of traffic and earth stations </em>") != std::string::npos &&
+                table_caption.find("][") == std::string::npos &&
+                table_caption.find("](") == std::string::npos &&
+                table_caption.find("*</span>") == std::string::npos,
+            "Notion italic whitespace before a linked table caption remains a paragraph");
+    const std::string italic_list = renderer.render(
+        "* *Italic item*\n* **Bold item**\n"
+        "* *[Linked item](https://example.com/)*\n");
+    require(italic_list.find("<ul><li") != std::string::npos &&
+                italic_list.find("<em>Italic item</em>") != std::string::npos &&
+                italic_list.find("<strong>Bold item</strong>") != std::string::npos &&
+                italic_list.find("<em><a href=\"https://example.com/\">Linked item</a></em>") != std::string::npos,
+            "ordinary asterisk bullets retain italic, bold and linked content");
 
     potion::ImageRegistry edge_images;
     potion::MarkdownRenderer edge_renderer(edge_images);
@@ -1597,6 +1688,41 @@ int main() {
       ::unlink(import_path.c_str());
     }
 
+    {
+      const std::string id = "0123456789abcdef0123456789abcdef";
+      std::atomic<unsigned> downloads{0};
+      RunningServer running(directory, {}, {}, [&](potion::ServerOptions &options) {
+        options.page_retriever = [&](const std::string &, const std::string &page_id,
+                                     potion::PageDocument &page, std::string &) {
+          page = {page_id, "Embed test", {},
+              "<embed source=\"notion-file-block://" + id + "/file?name=test.html\" />", false};
+          return true;
+        };
+        options.html_embed_retriever = [&](const std::string &, const std::string &block_id,
+                                          potion::BinaryResponse &document, std::string &) {
+          require(block_id == id, "embed retrieval uses the validated block id");
+          ++downloads;
+          document = {"text/html", "<html><body><button>Interactive</button></body></html>"};
+          return true;
+        };
+      });
+      const unsigned port = running.server.bound_port();
+      const auto page = raw_request(port, "/api/pages/" + id);
+      require(page.status == 200 && downloads == 0 &&
+                  page.body.find("Open interactive content") != std::string::npos,
+              "opening a page does not download HTML attachments");
+      const auto embed = raw_request(port, "/api/embeds/" + id);
+      require(embed.status == 200 && downloads == 1 &&
+                  embed.body.find("<button>Interactive</button>") != std::string::npos &&
+                  embed.headers.find("Content-Type: text/html") != std::string::npos &&
+                  embed.headers.find("Cache-Control: no-store") != std::string::npos &&
+                  embed.headers.find("X-WebKit-CSP:") != std::string::npos,
+              "explicit HTML open retrieves a no-store isolated document");
+      require(raw_request(port, "/api/embeds/invalid").status == 400 && downloads == 1,
+              "invalid embed ids never reach the Notion client");
+      require(raw_request(port, "/api/embeds/" + id).status == 200 && downloads == 2,
+              "reopening resolves a fresh signed attachment instead of persistent HTML caching");
+    }
     {
       RunningServer running(directory, "0123456789abcdef0123456789abcdef");
       const unsigned port = running.server.bound_port();

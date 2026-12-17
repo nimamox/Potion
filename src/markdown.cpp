@@ -1,4 +1,5 @@
 #include "potion/markdown.hpp"
+#include "potion/html_embed.hpp"
 #include <algorithm>
 #include <ctime>
 #include <cctype>
@@ -116,6 +117,36 @@ std::string unsupported_content_type(const std::string &line) {
   return at == start ? "unknown" : line.substr(start, at - start);
 }
 std::size_t markdown_delimiter_end(const std::string &text, const std::string &delimiter, std::size_t start) { std::size_t at = text.find(delimiter, start); while (at != std::string::npos && escaped_at(text, at)) at = text.find(delimiter, at + 1); return at; }
+std::size_t markdown_label_end(const std::string &text, std::size_t start) {
+  // Captions can contain links: ![[Figure](link) caption](image).
+  // Only the outer closing bracket introduces this label's destination.
+  std::size_t nested = 0;
+  for (std::size_t i = start; i < text.size(); ++i) {
+    if (text[i] == '\\' && i + 1 < text.size() && markdown_escapable(text[i + 1])) {
+      ++i;
+      continue;
+    }
+    if (text[i] == '[') ++nested;
+    else if (text[i] == ']') {
+      if (nested == 0)
+        return i + 1 < text.size() && text[i + 1] == '('
+            ? i : std::string::npos;
+      --nested;
+    }
+  }
+  return std::string::npos;
+}
+bool notion_italic_caption_prefix(const std::string &text) {
+  // Notion exports leading italic spaces and an italic linked caption as
+  // "*   *[*Table 1.1*](url)...". The first star belongs to those spaces,
+  // not to a list. Keep ordinary "* *[Link](url)*" bullets as lists.
+  if (text.empty() || text[0] != '*') return false;
+  const auto at = text.find_first_not_of(" \t", 1);
+  if (at == std::string::npos || at == 1 || text.compare(at, 3, "*[*") != 0)
+    return false;
+  const auto end = markdown_label_end(text, at + 2);
+  return end != std::string::npos && end > at + 3 && text[end - 1] == '*';
+}
 std::size_t markdown_url_end(const std::string &text, std::size_t start) {
   std::size_t nested = 0;
   for (std::size_t i = start; i < text.size(); ++i) {
@@ -415,7 +446,7 @@ std::string MarkdownRenderer::inline_html(
     }
     if (text[i] == '\\' && i + 1 < text.size() && markdown_escapable(text[i + 1])) { out += html_escape(text.substr(i + 1, 1)); i += 2; continue; }
     if (text.compare(i, 2, "![") == 0) {
-      auto mid = text.find("](", i + 2), end = mid == std::string::npos ? mid : markdown_url_end(text, mid + 2);
+      auto mid = markdown_label_end(text, i + 2), end = mid == std::string::npos ? mid : markdown_url_end(text, mid + 2);
       if (mid != std::string::npos && end != std::string::npos) {
         const std::string url = text.substr(mid + 2, end - mid - 2), caption = text.substr(i + 2, mid - i - 2);
         if (https_url(url)) { const std::string key = images_.register_url(url); if (image_keys) image_keys->push_back(key); out += "<figure class=\"potion-block\"><img data-src=\"http://127.0.0.1:8766/api/images/" + key + "\" alt=\"" + html_escape(caption) + "\"><figcaption>" + inline_html(caption, image_keys) + "</figcaption></figure>"; }
@@ -423,7 +454,7 @@ std::string MarkdownRenderer::inline_html(
         i = end + 1; continue;
       }
     }
-    if (text[i] == '[') { auto mid = text.find("](", i + 1), end = mid == std::string::npos ? mid : markdown_url_end(text, mid + 2); if (mid != std::string::npos && end != std::string::npos) { std::string url = text.substr(mid + 2, end - mid - 2), safe = sanitize_url(url), label = inline_html(text.substr(i + 1, mid - i - 1), image_keys), page_id = notion_page_id(url), block_id = notion_link_block_id(url); if (notion_page_url(url)) out += "<a class=\"notion-page-link\" href=\"" + html_escape(absolute_notion_url(url)) + "\" data-page-id=\"" + page_id + "\"" + (block_id.empty() ? std::string{} : " data-block-id=\"" + block_id + "\"") + ">" + label + "</a>"; else out += safe.empty() ? label : "<a href=\"" + safe + "\">" + label + "</a>"; i = end + 1; continue; } }
+    if (text[i] == '[') { auto mid = markdown_label_end(text, i + 1), end = mid == std::string::npos ? mid : markdown_url_end(text, mid + 2); if (mid != std::string::npos && end != std::string::npos) { std::string url = text.substr(mid + 2, end - mid - 2), safe = sanitize_url(url), label = inline_html(text.substr(i + 1, mid - i - 1), image_keys), page_id = notion_page_id(url), block_id = notion_link_block_id(url); if (notion_page_url(url)) out += "<a class=\"notion-page-link\" href=\"" + html_escape(absolute_notion_url(url)) + "\" data-page-id=\"" + page_id + "\"" + (block_id.empty() ? std::string{} : " data-block-id=\"" + block_id + "\"") + ">" + label + "</a>"; else out += safe.empty() ? label : "<a href=\"" + safe + "\">" + label + "</a>"; i = end + 1; continue; } }
     struct Marker { const char *open; const char *close; const char *a; const char *b; };
     static const Marker markers[] = {{"***", "***", "<strong><em>", "</em></strong>"}, {"**", "**", "<strong>", "</strong>"}, {"~~", "~~", "<del>", "</del>"}, {"`", "`", "<code>", "</code>"}, {"*", "*", "<em>", "</em>"}, {"$", "$", "", ""}};
     bool matched = false;
@@ -463,7 +494,7 @@ std::string MarkdownRenderer::render(
       out += "<p class=\"potion-block potion-editable\"><span class=\"potion-editable-content\">" + inline_html(strip_attrs(table_header), image_keys) + "</span></p>"; table_header.clear();
     }
     if (pipe_row) { close_lists(); table_header = body; continue; }
-    bool bullet = starts(body, "- ") || starts(body, "* "); std::size_t dot = body.find(". "); bool numbered = dot != std::string::npos && dot > 0 && std::all_of(body.begin(), body.begin() + static_cast<long>(dot), [](unsigned char c){ return std::isdigit(c); });
+    bool bullet = starts(body, "- ") || (starts(body, "* ") && !notion_italic_caption_prefix(body)); std::size_t dot = body.find(". "); bool numbered = dot != std::string::npos && dot > 0 && std::all_of(body.begin(), body.begin() + static_cast<long>(dot), [](unsigned char c){ return std::isdigit(c); });
     if (bullet || numbered) {
       std::string tag = numbered ? "ol" : "ul", item = bullet ? body.substr(2) : body.substr(dot + 2), start = numbered ? body.substr(0, dot) : std::string{};
       const bool todo = starts(item, "[ ] ") || starts(item, "[x] ") || starts(item, "[X] ");
@@ -500,7 +531,7 @@ std::string MarkdownRenderer::render(
     if ((starts(body, "<page ") || starts(body, "<database ") || starts(body, "<mention-")) && body.find('>') != std::string::npos) { out += "<div class=\"potion-block notion-reference-row\">" + inline_html(body, image_keys) + "</div>"; continue; }
     if (starts(body, "<span ") && body.find("</span>") != std::string::npos) { const std::string span_source = strip_attrs(body); out += "<p class=\"potion-block potion-editable\"" + direction_attribute(span_source) + "><span class=\"potion-editable-content\">" + inline_html(span_source, image_keys) + "</span></p>"; continue; }
     if (starts(body, "![")) {
-      const auto mid = body.find("](", 2), end = mid == std::string::npos ? mid : markdown_url_end(body, mid + 2);
+      const auto mid = markdown_label_end(body, 2), end = mid == std::string::npos ? mid : markdown_url_end(body, mid + 2);
       const std::string trailing = end == std::string::npos ? std::string{} : trim(body.substr(end + 1));
       if (mid != std::string::npos && end != std::string::npos &&
           (trailing.empty() || (trailing.front() == '{' && trailing.back() == '}'))) {
@@ -509,6 +540,17 @@ std::string MarkdownRenderer::render(
           if (preceding_plain_paragraph && depth == last_plain_depth && caption == last_plain_source) out.resize(last_plain_output);
           out += inline_html(body.substr(0, end + 1), image_keys); last_image = true; last_image_caption = caption; last_image_depth = depth; continue;
         }
+      }
+    }
+    if (starts(body, "<embed ")) {
+      std::string source = attribute(body, "src");
+      if (source.empty()) source = attribute(body, "source");
+      const std::string block_id = html_embed_block_id(source);
+      if (!block_id.empty()) {
+        out += "<div class=\"potion-block html-embed\"><button type=\"button\" "
+            "class=\"html-embed-open\" data-potion-embed=\"" + block_id +
+            "\">Open interactive content</button></div>";
+        continue;
       }
     }
     if (body[0] == '<' && body.find('>') != std::string::npos) {

@@ -1,4 +1,5 @@
 #include "potion/notion_client.hpp"
+#include "potion/html_embed.hpp"
 #include "potion/image_cache.hpp"
 #include "potion/reading_positions.hpp"
 #include <curl/curl.h>
@@ -259,7 +260,7 @@ NotionClient::NotionClient(std::string api_version, std::string ca_bundle)
 static NotionClient::Response perform_request(const std::string &url,
     const std::vector<std::string> &headers, const std::string &ca_bundle,
     const std::string *post = nullptr, std::size_t limit = 8 * 1024 * 1024,
-    const char *method = nullptr) {
+    const char *method = nullptr, bool follow_redirects = true) {
   CURL *curl = curl_easy_init(); if (!curl) throw std::runtime_error("Unable to initialize HTTPS client");
   NotionClient::Response response; curl_slist *list = nullptr;
   DownloadBuffer download{&response.body, limit, false};
@@ -269,7 +270,7 @@ static NotionClient::Response perform_request(const std::string &url,
   curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_body); curl_easy_setopt(curl, CURLOPT_WRITEDATA, &download);
   curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, error); curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L); curl_easy_setopt(curl, CURLOPT_TIMEOUT, 45L);
   if (!ca_bundle.empty()) curl_easy_setopt(curl, CURLOPT_CAINFO, ca_bundle.c_str());
-  curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L); curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 4L);
+  curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, follow_redirects ? 1L : 0L); curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 4L);
   curl_easy_setopt(curl, CURLOPT_USERAGENT, "Potion/0.1 Kindle client");
 #if LIBCURL_VERSION_NUM >= 0x075500
   curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "https"); curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "https");
@@ -657,6 +658,38 @@ bool NotionClient::retrieve_image(const std::string &url, BinaryResponse &image,
   if (url.compare(0, 8, "https://") != 0) { error = "Only HTTPS Notion images are allowed"; return false; }
   if (http_status) *http_status = 0;
   try { auto response = perform_request(url, {"Accept: image/*"}, ca_bundle_, nullptr, 16 * 1024 * 1024); if (http_status) *http_status = response.status; if (response.status != 200 || response.content_type.compare(0, 6, "image/") != 0) { error = "Image server returned HTTP " + std::to_string(response.status); return false; } if (response.content_type.compare(0, 13, "image/svg+xml") == 0) add_svg_intrinsic_dimensions(response.body); image = {response.content_type, std::move(response.body)}; return true; } catch (const std::exception &e) { error = e.what(); return false; }
+}
+
+bool NotionClient::retrieve_html_embed(const std::string &token,
+                                      const std::string &block_id,
+                                      BinaryResponse &document,
+                                      std::string &error) const {
+  try {
+    const auto response = api_get(token, "/v1/blocks/" + block_id);
+    if (response.status != 200) { error = error_message(response); return false; }
+    const Json block = Json::parse(response.body);
+    const std::string url = block.get("embed").get("url").string();
+    if (block.get("type").string() != "embed" || !notion_html_file_url(url)) {
+      error = "This block does not contain a Notion-hosted HTML file";
+      return false;
+    }
+    // Never forward the Notion token to a file host, follow a redirect to an
+    // arbitrary destination, or keep the HTML on disk. Resolve a fresh URL on
+    // each lazy load so expired Markdown download URLs do not break embeds.
+    const auto file = perform_request(url, {}, ca_bundle_, nullptr,
+                                     1024 * 1024, nullptr, false);
+    if (file.status != 200) { error = "Unable to download the HTML embed"; return false; }
+    if (file.content_type != "text/html" &&
+        file.content_type.compare(0, 10, "text/html;") != 0) {
+      error = "The attachment is not an HTML document";
+      return false;
+    }
+    document = {"text/html; charset=utf-8", file.body};
+    return true;
+  } catch (const std::exception &) {
+    error = "Unable to load the HTML embed";
+    return false;
+  }
 }
 
 bool NotionClient::refresh_image_url(const std::string &token,

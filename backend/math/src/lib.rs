@@ -1,10 +1,11 @@
+use katex::parser::parse_node::{ParseNode, ParseNodeOrdGroup, ParseNodeSqrt};
 use katex::{KatexContext, OutputFormat, Settings, render_to_string};
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char};
 use std::hash::{Hash, Hasher};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 const MAX_ENTRIES: usize = 192;
 const MAX_BYTES: usize = 384 * 1024;
@@ -133,18 +134,47 @@ fn cache() -> &'static Mutex<MathCache> {
     CACHE.get_or_init(|| Mutex::new(MathCache::new(MAX_ENTRIES, MAX_BYTES)))
 }
 
+fn math_context() -> KatexContext {
+    let mut context = KatexContext::default();
+    // katex-rs 0.2.4's sqrt HTML builder adds radical padding only to
+    // DomSpan, not Symbol nodes. Give an ungrouped radicand the same span
+    // as {L}, before layout sizes the radical/fractions/scripts around it.
+    // Work on the parsed argument: TeX token consumption, macros, optional
+    // indices, and scripts outside the root retain their original meaning.
+    let sqrt = Arc::make_mut(
+        context
+            .functions
+            .get_mut("\\sqrt")
+            .expect("sqrt registered"),
+    );
+    sqrt.handler = Some(|context, args, opt_args| {
+        let mut body = args[0].clone();
+        if !matches!(body, ParseNode::OrdGroup(_)) {
+            body = ParseNode::OrdGroup(ParseNodeOrdGroup {
+                mode: body.mode(),
+                loc: None,
+                body: vec![body],
+                semisimple: None,
+            });
+        }
+        Ok(ParseNode::Sqrt(Box::new(ParseNodeSqrt {
+            mode: context.parser.mode,
+            loc: context.loc(),
+            body,
+            index: opt_args[0].clone(),
+        })))
+    });
+    context
+}
+
 fn render_uncached(expression: &str, display_mode: bool) -> Result<String, String> {
     let settings = Settings::builder()
         .display_mode(display_mode)
         .output(OutputFormat::Html)
         .throw_on_error(true)
         .build();
-    render_to_string(
-        CONTEXT.get_or_init(KatexContext::default),
-        expression,
-        &settings,
-    )
-    .map_err(|error| error.to_string())
+    render_to_string(CONTEXT.get_or_init(math_context), expression, &settings)
+        .map_err(|error| error.to_string())
 }
 
 fn render_cached(expression: &str, display_mode: bool) -> Result<String, String> {
@@ -227,6 +257,37 @@ mod tests {
         r"\boxed{x[n]=\sum_m x[m]\delta[n-m]}",
         r"n_{r,\min}=n_{s,\min}+n_{h,\min}",
     ];
+
+    #[test]
+    fn ungrouped_radicals_reserve_space_before_layout() {
+        for expression in [
+            r"\sqrt L",
+            r"\sqrt{L}",
+            r"\sqrt L^2",
+            r"\sqrt[3]L",
+            r"\sqrt\alpha",
+            r"\sqrt 2",
+            r"\sqrt\frac{1}{2}",
+            r"\frac{1}{\sqrt L}",
+            r"x^{\sqrt L}",
+            r"\sqrt{\sqrt L}",
+            r"\def\radicand{L}\sqrt\radicand",
+            r"\sqrt Ж",
+        ] {
+            for display in [false, true] {
+                let html = render_uncached(expression, display).unwrap();
+                let roots = html.matches("class=\"mord sqrt").count();
+                assert!(roots > 0, "{expression}");
+                assert_eq!(
+                    html.matches("padding-left:").count(),
+                    roots,
+                    "each radical needs space for its delimiter: {expression}"
+                );
+            }
+        }
+        assert!(render_uncached(r"\sqrt", false).is_err());
+        assert!(render_uncached(r"\sqrt[3]{", false).is_err());
+    }
 
     #[test]
     fn representative_html_only_rendering() {

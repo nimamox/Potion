@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Potion VERSION 0.4.0 LANGUAGES C CXX)
+project(Potion VERSION 0.4.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -89,7 +89,7 @@ endif()
 
 add_library(potion_core
   src/json.cpp src/app_state.cpp src/orientation.cpp src/kindle_display.cpp src/reading_positions.cpp src/markdown.cpp
-  src/math_renderer.cpp src/image_cache.cpp src/page_cache.cpp src/notion_client.cpp
+  src/html_embed.cpp src/math_renderer.cpp src/image_cache.cpp src/page_cache.cpp src/notion_client.cpp
   src/update_checker.cpp src/http_server.cpp)
 target_include_directories(potion_core PUBLIC include)
 target_link_libraries(potion_core PUBLIC potion_math CURL::libcurl OpenSSL::SSL OpenSSL::Crypto Threads::Threads)
@@ -108,13 +108,15 @@ target_compile_options(potiond PRIVATE -Wall -Wextra -Wpedantic)
 set_target_properties(potiond PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  add_library(potion_mesquite_whisper_touch SHARED src/mesquite_whisper_touch.c)
-  # This preload runs inside system Mesquite, not under our bundled loader.
-  # Leave GLib/GDK/dlsym references unversioned for the Kindle's native ABI.
-  set_target_properties(potion_mesquite_whisper_touch PROPERTIES
-    OUTPUT_NAME mesquite-whisper-touch
-    LINK_FLAGS "-nostdlib")
-  add_dependencies(potiond potion_mesquite_whisper_touch)
+  foreach(helper IN ITEMS whisper_touch motion_hint)
+    string(REPLACE "_" "-" output_name "mesquite_${helper}")
+    add_library(potion_mesquite_${helper} SHARED src/mesquite_${helper}.c)
+    # Resolve system Mesquite symbols using the Kindle's native libraries.
+    set_target_properties(potion_mesquite_${helper} PROPERTIES
+      OUTPUT_NAME "${output_name}"
+      LINK_FLAGS "-nostdlib")
+    add_dependencies(potiond potion_mesquite_${helper})
+  endforeach()
 endif()
 
 if(POTION_BUILD_SIMULATOR)
@@ -146,6 +148,11 @@ if(POTION_BUILD_TESTS)
   add_test(NAME potion_tests COMMAND potion_tests)
   find_program(POTION_NODE_EXECUTABLE node)
   if(POTION_NODE_EXECUTABLE)
+    add_executable(potion_html_embed_fixtures tests/html_embed_fixtures.cpp)
+    target_link_libraries(potion_html_embed_fixtures PRIVATE potion_core)
+    add_test(NAME potion_html_embed_tests
+      COMMAND "${POTION_NODE_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/html_embed_test.js"
+              "${CMAKE_SOURCE_DIR}/assets/app.js" "$<TARGET_FILE:potion_html_embed_fixtures>")
       add_test(NAME potion_native_night_frontend_tests
         COMMAND "${POTION_NODE_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/native_night_frontend_test.js"
                 "${CMAKE_SOURCE_DIR}/assets/app.js" "potion")

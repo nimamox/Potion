@@ -1,4 +1,5 @@
 #include "potion/http_server.hpp"
+#include "potion/html_embed.hpp"
 #include "potion/json.hpp"
 #include "potion/orientation.hpp"
 #include <arpa/inet.h>
@@ -75,7 +76,8 @@ bool send_all(int fd, const std::string &data) {
 }
 void respond(int fd, int status, const char *reason, const std::string &type,
              const std::string &body,
-             CachePolicy cache_policy = CachePolicy::no_store) {
+             CachePolicy cache_policy = CachePolicy::no_store,
+             const std::string &extra_headers = {}) {
   std::ostringstream out;
   out << "HTTP/1.1 " << status << ' ' << reason
       << "\r\nContent-Type: " << type << "\r\nContent-Length: " << body.size()
@@ -83,7 +85,7 @@ void respond(int fd, int status, const char *reason, const std::string &type,
       << "\r\nAccess-Control-Allow-Origin: *"
          "\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS"
          "\r\nAccess-Control-Allow-Headers: Content-Type"
-         "\r\nConnection: close\r\n\r\n";
+         "\r\nConnection: close" << extra_headers << "\r\n\r\n";
   send_all(fd, out.str()); send_all(fd, body);
 }
 bool read_request(int fd, Request &request) {
@@ -927,6 +929,22 @@ void HttpServer::handle_client(int client) noexcept {
       body += "}";
       respond(client, 200, "OK", "application/json", body);
       schedule_image_prefetch(image_keys);
+    } else if (request.method == "GET" &&
+               request.target.compare(0, 12, "/api/embeds/") == 0) {
+      const std::string id = request.target.substr(12);
+      if (!valid_page_id(id)) throw std::runtime_error("Invalid embed id");
+      BinaryResponse document;
+      std::string error;
+      bool retrieved = false;
+      if (!state_.authenticated()) error = "Connect Potion to Notion first";
+      else retrieved = options_.html_embed_retriever ?
+          options_.html_embed_retriever(state_.token(), id, document, error) :
+          notion_.retrieve_html_embed(state_.token(), id, document, error);
+      const std::string html = retrieved ? document.body :
+          "<p>" + html_escape(error.empty() ? "Unable to load this HTML embed" : error) + "</p>";
+      respond(client, retrieved ? 200 : 400, retrieved ? "OK" : "Bad Request",
+              "text/html; charset=utf-8", html_embed_document(html, id),
+              CachePolicy::no_store, html_embed_response_headers());
     } else if (request.method == "GET" &&
                request.target.compare(0, 12, "/api/images/") == 0) {
       const std::string key = request.target.substr(12);

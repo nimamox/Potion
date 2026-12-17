@@ -208,5 +208,165 @@
     "name": "fraction-in-radical",
     "expression": "\\sqrt{\\frac{x_i^{a_b}}{y_j^{c_d}}}",
     "display": true
+  },
+  {
+    "name": "display-single-letter-ungrouped",
+    "expression": "\\sqrt L",
+    "display": true
+  },
+  {
+    "name": "display-single-letter-grouped",
+    "expression": "\\sqrt{L}",
+    "display": true
+  },
+  {
+    "name": "display-indexed-single-letter-ungrouped",
+    "expression": "\\sqrt[3]L",
+    "display": true
+  },
+  {
+    "name": "display-indexed-single-letter-grouped",
+    "expression": "\\sqrt[3]{L}",
+    "display": true
+  },
+  {
+    "name": "display-single-symbol-ungrouped",
+    "expression": "\\sqrt\\alpha",
+    "display": true
+  },
+  {
+    "name": "display-single-symbol-grouped",
+    "expression": "\\sqrt{\\alpha}",
+    "display": true
+  },
+  {
+    "name": "display-single-digit-ungrouped",
+    "expression": "\\sqrt 2",
+    "display": true
+  },
+  {
+    "name": "display-single-digit-grouped",
+    "expression": "\\sqrt{2}",
+    "display": true
+  },
+  {
+    "name": "display-radical-with-external-script-ungrouped",
+    "expression": "\\sqrt L^2",
+    "display": true
+  },
+  {
+    "name": "display-radical-with-external-script-grouped",
+    "expression": "\\sqrt{L}^2",
+    "display": true
+  },
+  {
+    "name": "display-nested-ungrouped-radical-ungrouped",
+    "expression": "\\sqrt{\\sqrt L}",
+    "display": true
+  },
+  {
+    "name": "display-nested-ungrouped-radical-grouped",
+    "expression": "\\sqrt{\\sqrt{L}}",
+    "display": true
+  },
+  {
+    "name": "display-radical-in-fraction-ungrouped",
+    "expression": "\\frac{1}{\\sqrt L}",
+    "display": true
+  },
+  {
+    "name": "display-radical-in-fraction-grouped",
+    "expression": "\\frac{1}{\\sqrt{L}}",
+    "display": true
+  },
+  {
+    "name": "display-macro-radicand-ungrouped",
+    "expression": "\\def\\radicand{L}\\sqrt\\radicand",
+    "display": true
+  },
+  {
+    "name": "display-macro-radicand-grouped",
+    "expression": "\\sqrt{L}",
+    "display": true
+  },
+  {
+    "name": "inline-single-letter-ungrouped",
+    "expression": "\\sqrt L",
+    "display": false
+  },
+  {
+    "name": "inline-single-letter-grouped",
+    "expression": "\\sqrt{L}",
+    "display": false
+  },
+  {
+    "name": "inline-indexed-single-letter-ungrouped",
+    "expression": "\\sqrt[3]L",
+    "display": false
+  },
+  {
+    "name": "inline-indexed-single-letter-grouped",
+    "expression": "\\sqrt[3]{L}",
+    "display": false
+  },
+  {
+    "name": "inline-single-symbol-ungrouped",
+    "expression": "\\sqrt\\alpha",
+    "display": false
+  },
+  {
+    "name": "inline-single-symbol-grouped",
+    "expression": "\\sqrt{\\alpha}",
+    "display": false
+  },
+  {
+    "name": "inline-single-digit-ungrouped",
+    "expression": "\\sqrt 2",
+    "display": false
+  },
+  {
+    "name": "inline-single-digit-grouped",
+    "expression": "\\sqrt{2}",
+    "display": false
+  },
+  {
+    "name": "inline-radical-with-external-script-ungrouped",
+    "expression": "\\sqrt L^2",
+    "display": false
+  },
+  {
+    "name": "inline-radical-with-external-script-grouped",
+    "expression": "\\sqrt{L}^2",
+    "display": false
+  },
+  {
+    "name": "inline-nested-ungrouped-radical-ungrouped",
+    "expression": "\\sqrt{\\sqrt L}",
+    "display": false
+  },
+  {
+    "name": "inline-nested-ungrouped-radical-grouped",
+    "expression": "\\sqrt{\\sqrt{L}}",
+    "display": false
+  },
+  {
+    "name": "inline-radical-in-fraction-ungrouped",
+    "expression": "\\frac{1}{\\sqrt L}",
+    "display": false
+  },
+  {
+    "name": "inline-radical-in-fraction-grouped",
+    "expression": "\\frac{1}{\\sqrt{L}}",
+    "display": false
+  },
+  {
+    "name": "inline-macro-radicand-ungrouped",
+    "expression": "\\def\\radicand{L}\\sqrt\\radicand",
+    "display": false
+  },
+  {
+    "name": "inline-macro-radicand-grouped",
+    "expression": "\\sqrt{L}",
+    "display": false
   }
 ]

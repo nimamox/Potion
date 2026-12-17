@@ -26,6 +26,7 @@ ARMHF. Other Kindle models remain less well tested, so feedback is welcome.
   headings, tables, code, Notion text/background colors, and other common
   reading content.
 - Lazy-loaded images with tap-to-expand viewing and a bounded session cache.
+- Open uploaded Notion HTML visualizations on demand in a full-screen overlay; Close returns to the same page and reading position.
 - Native inline and display mathematics with bundled KaTeX fonts.
 - Long-press text selection and highlight, bold, underline, or clear-formatting
   actions where the selected Notion block and content type support them.

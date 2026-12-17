@@ -50,6 +50,8 @@ struct ServerOptions {
   std::function<std::vector<PageSummary>(const std::string &,
                                          const std::string &,
                                          std::string &)> page_searcher;
+  std::function<bool(const std::string &, const std::string &, BinaryResponse &,
+                     std::string &)> html_embed_retriever;
   ImageDownloadFunction image_downloader;
   ImageRefreshFunction image_refresher;
   UpdatePostFunction update_poster;

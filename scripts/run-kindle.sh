@@ -30,11 +30,29 @@ case "$POTION_ABI" in
 esac
 POTION_LIBRARY_PATH="$POTION_RUNTIME/lib"
 POTION_DAEMON="$POTION_RUNTIME/bin/potiond"
-POTION_PRELOAD="$POTION_RUNTIME/lib/libmesquite-whisper-touch.so"
+POTION_FIRMWARE_VERSION_FILE=/etc/version.txt
+if [ "${POTION_LAUNCHER_TEST:-0}" = 1 ]; then
+  POTION_FIRMWARE_VERSION_FILE=${POTION_LAUNCHER_TEST_VERSION_FILE:-/dev/null}
+fi
+
+# Only Oasis models need Whisper Touch. Use the product line in version.txt.
 POTION_USE_WHISPER_TOUCH=0
-[ "$POTION_ABI" = armel ] && POTION_USE_WHISPER_TOUCH=1
+if [ -r "$POTION_FIRMWARE_VERSION_FILE" ] &&
+   grep -Eq '^com\.lab126\.eink\.(whisky|cognac|zelda|stinger)\.os[[:space:]]*$' "$POTION_FIRMWARE_VERSION_FILE"; then
+  POTION_USE_WHISPER_TOUCH=1
+fi
+
+POTION_PRELOAD=
+# Keep Potion's GDK motion hint fix on the legacy ARMEL Mesquite path.
+if [ "$POTION_ABI" = armel ]; then
+  POTION_PRELOAD="$POTION_LIBRARY_PATH/libmesquite-motion-hint.so"
+fi
+if [ "$POTION_USE_WHISPER_TOUCH" = 1 ]; then
+  POTION_PRELOAD="${POTION_PRELOAD:+$POTION_PRELOAD:}$POTION_LIBRARY_PATH/libmesquite-whisper-touch.so"
+fi
 if [ ! -x "$POTION_DAEMON" ] || [ ! -x "$POTION_LOADER" ] ||
-   { [ "$POTION_USE_WHISPER_TOUCH" = 1 ] && [ ! -f "$POTION_PRELOAD" ]; }; then
+   { [ "$POTION_ABI" = armel ] && [ ! -f "$POTION_LIBRARY_PATH/libmesquite-motion-hint.so" ]; } ||
+   { [ "$POTION_USE_WHISPER_TOUCH" = 1 ] && [ ! -f "$POTION_LIBRARY_PATH/libmesquite-whisper-touch.so" ]; }; then
   echo "Incomplete bundled $POTION_ABI runtime" >> "$POTION_LOG"
   exit 1
 fi
@@ -46,11 +64,10 @@ if [ "${POTION_LAUNCHER_TEST:-0}" = 1 ]; then
   echo "LIBRARY_PATH=$POTION_LIBRARY_PATH"
   if [ "$POTION_USE_WHISPER_TOUCH" = 1 ]; then
     echo "WHISPER_TOUCH_PRELOAD=enabled"
-    echo "PRELOAD=$POTION_PRELOAD"
   else
     echo "WHISPER_TOUCH_PRELOAD=disabled"
-    echo "PRELOAD="
   fi
+  echo "PRELOAD=$POTION_PRELOAD"
   echo "ASSETS=$POTION_ROOT/share/potion"
   exit 0
 fi
@@ -87,7 +104,7 @@ if [ -f "$POTION_CURRENT" ]; then read -r OLD <"$POTION_CURRENT" || OLD=; case "
 echo "$MESQUITE_DIR" >"$POTION_CURRENT"
 POTION_URL="file://$MESQUITE_DIR/"
 POTION_MESQUITE_ENV="FONTCONFIG_FILE=$POTION_ROOT/etc/fontconfig-potion.conf"
-if [ "$POTION_USE_WHISPER_TOUCH" = 1 ]; then
+if [ -n "$POTION_PRELOAD" ]; then
   POTION_MESQUITE_ENV="$POTION_MESQUITE_ENV LD_PRELOAD=$POTION_PRELOAD"
 fi
 sqlite3 /var/local/appreg.db <<EOF

@@ -64,6 +64,8 @@ public:
       Json &formatted, std::string &error, bool *enabled = nullptr);
   static bool block_counts_as_editable(const Json &block);
   static void add_svg_intrinsic_dimensions(std::string &body);
+  bool retrieve_html_embed(const std::string &token, const std::string &block_id,
+                           BinaryResponse &document, std::string &error) const;
   bool retrieve_image(const std::string &url, BinaryResponse &image,
                       std::string &error, long *http_status = nullptr) const;
   bool refresh_image_url(const std::string &token, const std::string &block_id,

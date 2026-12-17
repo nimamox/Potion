@@ -1311,6 +1311,7 @@
             id("logout-dialog").className.indexOf("hidden") >= 0 &&
             id("update-dialog").className.indexOf("hidden") >= 0 &&
             id("about-dialog").className.indexOf("hidden") >= 0 &&
+            id("html-embed-dialog").className.indexOf("hidden") >= 0 &&
             !!activeScroll();
     }
 
@@ -2440,6 +2441,69 @@
             scheduleImageLoad(Math.max(20, earliest));
     }
 
+    /* HTML_EMBED_BEGIN */
+    var htmlEmbedOpener = null, htmlEmbedScrollTop = 0;
+
+    function closeHtmlEmbed() {
+        var content = id("page-content"), opener = htmlEmbedOpener,
+            top = opener ? htmlEmbedScrollTop : content.scrollTop;
+        htmlEmbedOpener = null;
+        hide(id("html-embed-dialog"));
+        // Removing the browsing context stops its scripts and releases memory.
+        // The reader DOM, images, toggles and enrichment remain untouched.
+        clear(id("html-embed-frame"));
+        if (opener && opener.parentNode) {
+            opener.focus();
+            content.scrollTop = top;
+        }
+    }
+
+    function openHtmlEmbed(button) {
+        var blockId = button.getAttribute("data-potion-embed"), frame;
+        if (!/^[0-9a-f]{32}$/.test(blockId || "")) return;
+        closeHtmlEmbed();
+        htmlEmbedOpener = button;
+        htmlEmbedScrollTop = id("page-content").scrollTop;
+        // A tap is an explicit user action. Finish an initial restore before
+        // the modal opens so its old anchor cannot move the reader behind it.
+        if (positionRestoring) {
+            finishReadingRestore();
+            id("page-content").scrollTop = htmlEmbedScrollTop;
+            transientReadingPosition = currentReadingPosition();
+        }
+        frame = document.createElement("iframe");
+        if (!("sandbox" in frame)) {
+            warning("This browser cannot isolate interactive HTML safely.");
+            htmlEmbedOpener = null;
+            return;
+        }
+        frame.title = "Interactive HTML content";
+        frame.setAttribute("sandbox", "allow-scripts");
+        frame.setAttribute("referrerpolicy", "no-referrer");
+        frame.setAttribute("frameborder", "0");
+        frame.className = "html-embed-iframe";
+        frame.onload = function() {
+            if (frame.parentNode) hide(id("html-embed-loading"));
+        };
+        id("html-embed-loading").innerHTML = "Loading interactive content...";
+        show(id("html-embed-loading"));
+        show(id("html-embed-dialog"));
+        id("html-embed-frame").appendChild(frame);
+        // Only an explicit tap creates the iframe and requests the attachment.
+        frame.src = API + "/api/embeds/" + blockId;
+        id("html-embed-close").focus();
+        id("page-content").scrollTop = htmlEmbedScrollTop;
+    }
+
+    function prepareHtmlEmbeds() {
+        var buttons = id("page-content").getElementsByTagName("button"), i;
+        for (i = 0; i < buttons.length; ++i) {
+            if (buttons[i].getAttribute("data-potion-embed"))
+                buttons[i].onclick = function() { openHtmlEmbed(this); };
+        }
+    }
+    /* HTML_EMBED_END */
+
     function prepareImages() {
         var images = id("page-content").getElementsByTagName("img"),
             i, source;
@@ -2930,6 +2994,7 @@
     }
 
     function showPages(positionSaved) {
+        closeHtmlEmbed();
         if (busy) return;
 
         if (!positionSaved &&
@@ -3240,6 +3305,7 @@
     /* EQUATION_ENRICHMENT_END */
 
     function openPage(pageId, navigation, positionSaved, targetBlockId) {
+        closeHtmlEmbed();
         if (busy) return;
 
         closeAppearanceSheet();
@@ -3350,6 +3416,7 @@
                     try {
                         collectMath();
                         prepareImages();
+                        prepareHtmlEmbeds();
                         prepareToggles();
                         hasBlockLinks = preparePageLinks();
                         collectReadingBlocks();
@@ -3856,6 +3923,19 @@
         updateScroll();
         scheduleViewportReadingRestore();
     };
+
+    id("html-embed-close").onclick = closeHtmlEmbed;
+    id("html-embed-dialog").onclick = function(event) {
+        event = event || window.event;
+        if ((event.target || event.srcElement) === this) closeHtmlEmbed();
+    };
+    document.addEventListener("keydown", function(event) {
+        if ((event.keyCode || event.which) === 27 &&
+            id("html-embed-dialog").className.indexOf("hidden") < 0) {
+            closeHtmlEmbed();
+            if (event.preventDefault) event.preventDefault();
+        }
+    }, false);
 
     start();
     window.setTimeout(checkForUpdate, UPDATE_CHECK_DELAY_MS);

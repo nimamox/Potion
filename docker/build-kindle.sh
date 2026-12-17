@@ -101,14 +101,13 @@ for BUILD_ABI in $BUILD_ABIS; do
     "EXECUTABLE=$PACKAGE_STAGE/$BUILD_ABI/bin/potiond" >/dev/null
   printf '%s\n' "$LAUNCH_PLAN" | grep -Fx \
     "LIBRARY_PATH=$PACKAGE_STAGE/$BUILD_ABI/lib" >/dev/null
+  printf '%s\n' "$LAUNCH_PLAN" | grep -Fx "WHISPER_TOUCH_PRELOAD=disabled" >/dev/null
   case "$BUILD_ABI" in
     armel)
-      printf '%s\n' "$LAUNCH_PLAN" | grep -Fx "WHISPER_TOUCH_PRELOAD=enabled" >/dev/null
       printf '%s\n' "$LAUNCH_PLAN" | grep -Fx \
-        "PRELOAD=$PACKAGE_STAGE/$BUILD_ABI/lib/libmesquite-whisper-touch.so" >/dev/null
+        "PRELOAD=$PACKAGE_STAGE/$BUILD_ABI/lib/libmesquite-motion-hint.so" >/dev/null
       ;;
     armhf)
-      printf '%s\n' "$LAUNCH_PLAN" | grep -Fx "WHISPER_TOUCH_PRELOAD=disabled" >/dev/null
       printf '%s\n' "$LAUNCH_PLAN" | grep -Fx "PRELOAD=" >/dev/null
       ;;
   esac

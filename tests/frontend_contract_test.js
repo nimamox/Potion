@@ -1,8 +1,10 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const vm = require("node:vm");
 
@@ -93,9 +95,51 @@ assert.ok(
     index.indexOf('id="appearance-bionic-reading"'),
   "CODE SIZE sits between LINE SPACING and BIONIC READING");
 assert.match(runKindle, /'supportedOrientation','UDLR'/);
-assert.match(runKindle, /POTION_USE_WHISPER_TOUCH=0[\s\S]*POTION_ABI" = armel[\s\S]*POTION_USE_WHISPER_TOUCH=1/);
-assert.match(runKindle, /POTION_MESQUITE_ENV="FONTCONFIG_FILE=[\s\S]*POTION_USE_WHISPER_TOUCH" = 1[\s\S]*LD_PRELOAD=\$POTION_PRELOAD/,
-  "Whisper Touch is retained only for the hardware-tested ARMEL path");
+const launcherFixture = fs.mkdtempSync(path.join(os.tmpdir(), "potion-launcher-"));
+try {
+  const launcher = path.join(launcherFixture, "potion.sh");
+  const version = path.join(launcherFixture, "version.txt");
+  fs.writeFileSync(launcher, runKindle);
+  for (const abi of ["armel", "armhf"]) {
+    const runtime = path.join(launcherFixture, abi);
+    const lib = path.join(runtime, "lib");
+    const motionHint = path.join(lib, "libmesquite-motion-hint.so");
+    const whisperTouchPreload = path.join(lib, "libmesquite-whisper-touch.so");
+    const loader = abi === "armel" ? "ld-linux.so.3" : "ld-linux-armhf.so.3";
+    fs.mkdirSync(path.join(runtime, "bin"), { recursive: true });
+    fs.mkdirSync(lib);
+    for (const file of [path.join(runtime, "bin", "potiond"), path.join(lib, loader),
+      motionHint, whisperTouchPreload]) {
+      fs.writeFileSync(file, "", { mode: 0o755 });
+    }
+    const models = [
+      ["muscat_wario", "muscat", false],
+      ["whisky_duet", "whisky", true],
+      ["cognac_zelda", "cognac", true],
+      ["zelda", "zelda", true],
+      ["stinger_zelda", "stinger", true],
+      ["stinger_zelda", "unknown", false],
+    ];
+    for (const [build, model, hasPageButtons] of models) {
+      fs.writeFileSync(version, `System Software Version: ${build}\ncom.lab126.eink.${model}.os\n`);
+      const plan = execFileSync("/bin/sh", [launcher], { encoding: "utf8", env: {
+        ...process.env,
+        POTION_LAUNCHER_TEST: "1",
+        POTION_LAUNCHER_TEST_ABI: abi,
+        POTION_LAUNCHER_TEST_VERSION_FILE: version,
+      }}).split("\n");
+      const preloads = [];
+      if (abi === "armel") preloads.push(motionHint);
+      if (hasPageButtons) preloads.push(whisperTouchPreload);
+      assert.ok(plan.includes(`WHISPER_TOUCH_PRELOAD=${hasPageButtons ? "enabled" : "disabled"}`),
+        `${abi} ${model} page-button support`);
+      assert.ok(plan.includes(`PRELOAD=${preloads.join(":")}`), `${abi} ${model} preload libraries`);
+    }
+  }
+} finally {
+  fs.rmSync(launcherFixture, { recursive: true, force: true });
+}
+assert.match(runKindle, /POTION_MESQUITE_ENV="FONTCONFIG_FILE=[\s\S]*\[ -n "\$POTION_PRELOAD" \][\s\S]*LD_PRELOAD=\$POTION_PRELOAD/);
 assert.match(runKindle,
   /FONTCONFIG_FILE=\$POTION_ROOT\/etc\/fontconfig-potion\.conf/);
 assert.match(runKindle,
@@ -104,8 +148,6 @@ assert.match(runKindle,
   /\[ -e \/lib\/ld-linux\.so\.3 \][\s\S]*POTION_ABI=armel/);
 assert.match(runKindle, /POTION_RUNTIME="\$POTION_ROOT\/\$POTION_ABI"/);
 assert.match(runKindle, /POTION_DAEMON="\$POTION_RUNTIME\/bin\/potiond"/);
-assert.match(runKindle,
-  /POTION_PRELOAD="\$POTION_RUNTIME\/lib\/libmesquite-whisper-touch\.so"/);
 assert.match(runKindle, /POTION_LAUNCHER_TEST_ABI[\s\S]*armel\|armhf/,
   "launcher has an internal-only ARMEL/ARMHF selection test path");
 assert.match(potionFontconfig, /<include ignore_missing="no">\/etc\/fonts\/fonts\.conf<\/include>/);
@@ -662,7 +704,7 @@ assert.match(frontend, /pageListPageSize = 19\b/);
   const nodes = {};
   for (const name of ["pages", "page-content", "reader-view", "pages-view", "scroll-up",
     "scroll-down", "scroll-controls", "selection-menu", "appearance-sheet", "connect-view",
-    "settings-dialog", "logout-dialog", "update-dialog", "about-dialog", "pages-previous",
+    "settings-dialog", "logout-dialog", "update-dialog", "about-dialog", "html-embed-dialog", "pages-previous",
     "pages-next", "pages-pagination-status", "search", "status", "settings"])
     nodes[name] = {className: "hidden", scrollTop: 0, scrollHeight: 2000,
       clientHeight: 600, disabled: false, value: ""};
@@ -702,6 +744,12 @@ assert.match(frontend, /pageListPageSize = 19\b/);
     requests.at(-1).done(null, {pages: [], offset, pageSize: 19, total: 45, hasMore: more});
     assert.equal(context.busy, false);
   }
+  reset();
+  nodes["html-embed-dialog"].className = "overlay";
+  context.handlePageButtonAction("forward");
+  assert.equal(list.scrollTop, 0, "an open HTML popup prevents scrolling the reader behind it");
+  assert.equal(requests.length, 0);
+  nodes["html-embed-dialog"].className = "hidden";
   reset();
   assert.equal(nodes["pages-pagination-status"].innerHTML, "Page 2 of 3");
   for (const height of [450, 900, 1250]) {

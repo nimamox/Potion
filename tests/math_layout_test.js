@@ -125,7 +125,27 @@ for (const fixture of fixtures) {
     t.style.verticalAlign === undefined), "ordinary host math stays native");
   context.window.kindle = {};
 }
-assert.equal(fixtures.length, 42, "32 display, 6 inline and 4 deeper nesting cases");
+assert.equal(fixtures.length, 74, "existing math plus 16 grouped/ungrouped radical pairs");
+function radicalStructure(node) {
+  const attributes = {...node.attributes};
+  // Native style/attribute order is unspecified; compare the parsed values.
+  delete attributes.style;
+  return {tag: node.tagName, attributes, style: {...node.style}, text: node.text,
+    children: node.childNodes.map(radicalStructure)};
+}
+for (const fixture of fixtures.filter(item => item.name.endsWith("-ungrouped"))) {
+  const grouped = fixtures.find(item =>
+    item.name === fixture.name.replace(/-ungrouped$/, "-grouped"));
+  const root = parse(fixture.html).getElementsByClassName("katex")[0];
+  const control = parse(grouped.html).getElementsByClassName("katex")[0];
+  assert.deepEqual(radicalStructure(root), radicalStructure(control),
+    `${fixture.name}: ungrouped radicand has identical native layout to braces`);
+  const radicals = root.getElementsByClassName("sqrt");
+  assert.ok(radicals.length > 0);
+  assert.equal(descendants(root).filter(node => node.style &&
+    parseFloat(node.style.paddingLeft) > 0).length, radicals.length,
+    `${fixture.name}: reserve horizontal space for every radical`);
+}
 assert.ok(corrected > 100, "exercise many independently encoded nested stacks");
 
 const exponent = parse(fixtures.find(f => f.name === "nested-exponent").html);

@@ -14,10 +14,10 @@ kindle_abi_configure "$KINDLE_ABI"
 READELF="$KINDLE_SDK_ROOT/bin/$KINDLE_GNU_TRIPLET-readelf"
 DAEMON="$RUNTIME/bin/potiond"
 LOADER="$RUNTIME/lib/$KINDLE_LOADER"
-PRELOAD="$RUNTIME/lib/libmesquite-whisper-touch.so"
 test -x "$DAEMON"
 test -x "$LOADER"
-test -f "$PRELOAD"
+test -f "$RUNTIME/lib/libmesquite-whisper-touch.so"
+test -f "$RUNTIME/lib/libmesquite-motion-hint.so"
 
 INTERPRETER=$($READELF -l "$DAEMON" | sed -n 's/.*interpreter: \([^]]*\)].*/\1/p')
 [ "$(basename "$INTERPRETER")" = "$KINDLE_LOADER" ] || {
